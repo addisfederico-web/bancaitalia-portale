@@ -42,10 +42,10 @@ def get(url: str) -> requests.Response:
 
 
 def ultima_pubblicazione() -> tuple[str, str]:
-    pagine = sorted(set(re.findall(r'href="(/pubblicazioni/sondaggio-abitazioni/(\d{4})-sondaggio-abitazioni/(\d\d)/index\.html)"',
+    pagine = sorted(set(re.findall(r'href="\s*(/pubblicazioni/sondaggio-abitazioni/(\d{4})-sondaggio-abitazioni/(\d\d)/index\.html)\s*"',
                                    get(INDICE).text)), key=lambda x: (x[1], x[2]), reverse=True)
     for pagina, anno, mese in pagine:
-        zipl = re.findall(r'href="([^"]*app_stat[^"]*\.zip)"', get(BASE + pagina).text)
+        zipl = [z.strip() for z in re.findall(r'href="\s*([^"]*app_stat[^"]*\.zip)\s*"', get(BASE + pagina).text)]
         if zipl:
             u = zipl[0]
             return (u if u.startswith("http") else BASE + u), f"{anno}-{mese}"

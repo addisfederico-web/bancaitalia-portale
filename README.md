@@ -7,7 +7,7 @@ Serie storiche trimestrali del **Sondaggio congiunturale sul mercato delle abita
 | File | Contenuto |
 |---|---|
 | `dati/serie_storiche.csv` | Tutte le serie in formato lungo: `tavola, titolo, unita, sezione, anno, trimestre, periodo, voce, valore` (`sezione` distingue i riquadri delle tavole che ne hanno più di uno, es. per area) |
-| `dati/tavole/tav.N.csv` | Una tavola per file, una colonna per voce, una riga per trimestre |
+| `dati/tavole/tav.N.csv` | Una tavola per file, una riga per trimestre, una colonna per voce (`sezione | voce` per le tavole con più riquadri) |
 | `dati/ultimo_trimestre.xlsx` | Tavole di dettaglio dell'ultimo trimestre pubblicato, come fornite dalla Banca d'Italia |
 | `dati/stato.json` | Pubblicazione elaborata, link e data |
 

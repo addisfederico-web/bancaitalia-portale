@@ -56,15 +56,9 @@ def testo(v) -> str:
     return re.sub(r"\s+", " ", str(v)).strip() if v is not None else ""
 
 
-def leggi_tavola(ws) -> tuple[str, str, list[str], list[list]]:
-    righe = [list(r) for r in ws.iter_rows(values_only=True)]
-    titolo = re.sub(r"\s*\(\d+\)\s*$", "", testo(righe[1][0])) if len(righe) > 1 else ws.title
-    unita = testo(righe[2][0]).strip("()") if len(righe) > 2 else ""
-    i_anno = next(i for i, r in enumerate(righe) if testo(r[0]).lower() == "anno")
-    ncol = max(len(r) for r in righe[:i_anno + 1])
-    # etichette delle colonne: il gruppo (prima riga d'intestazione) si propaga a destra
-    # finché non ne inizia un altro; le righe successive danno la sottovoce; le unità si scartano
-    intest = righe[5:i_anno]
+def etichette(intest: list[list], ncol: int) -> list[str]:
+    """Il gruppo (prima riga d'intestazione) si propaga a destra finché non ne inizia un altro;
+    le righe successive danno la sottovoce; le unità di misura si scartano."""
     unita_ok = {"%", "(mesi)", "mesi", ""}
     voci, gruppo = [], ""
     for c in range(2, ncol):
@@ -72,22 +66,41 @@ def leggi_tavola(ws) -> tuple[str, str, list[str], list[list]]:
         if g:
             gruppo = re.sub(r"\s*\(\d+\)", "", g)
         sotto = [re.sub(r"\s*\(\d+\)", "", testo(r[c])) for r in intest[1:] if c < len(r) and testo(r[c]) not in unita_ok]
-        parti = [gruppo] + [x for x in sotto if x and x != gruppo]
-        voci.append(" - ".join(x for x in parti if x))
-    # alcune tavole hanno più riquadri uno sotto l'altro (es. per area): la riga di testo che li
-    # precede diventa la "sezione" delle righe che seguono
-    dati, anno, sezione = [], None, ""
+        voci.append(" - ".join(x for x in [gruppo] + [x for x in sotto if x and x != gruppo] if x))
+    return voci
+
+
+def leggi_tavola(ws) -> tuple[str, str, list[list]]:
+    """Ritorna titolo, unità e righe [anno, trimestre, sezione, voce, valore].
+    Alcune tavole hanno più riquadri uno sotto l'altro, ognuno con la propria intestazione:
+    ogni nuova intestazione apre una sezione (col nome del suo primo gruppo di colonne)."""
+    righe = [list(r) for r in ws.iter_rows(values_only=True)]
+    titolo = re.sub(r"\s*\(\d+\)\s*$", "", testo(righe[1][0])) if len(righe) > 1 else ws.title
+    unita = testo(righe[2][0]).strip("()") if len(righe) > 2 else ""
+    i_anno = next(i for i, r in enumerate(righe) if testo(r[0]).lower() == "anno")
+    ncol = max(len(r) for r in righe)
+    voci = etichette(righe[5:i_anno], ncol)
+    sezione, hdr, anno, out = "", [], None, []
     for r in righe[i_anno + 1:]:
-        if len(r) < 2 or testo(r[1]) not in TRIMESTRI:
-            t0 = testo(r[0]) if r else ""
-            if t0 and not t0.startswith("(") and t0.lower() != "anno" and not isinstance(r[0], (int, float)):
-                sezione = re.sub(r"\s*\(\d+\)", "", t0)
+        r = r + [None] * (ncol - len(r))
+        if testo(r[1]) in TRIMESTRI:
+            if hdr:
+                voci = etichette(hdr, ncol)
+                sezione = next((re.sub(r"\s*\(\d+\)", "", testo(x)) for x in hdr[0][2:] if testo(x)), sezione)
+                hdr = []
+            if isinstance(r[0], (int, float)):
+                anno = int(r[0])
+            for j, v in enumerate(voci):
+                x = r[j + 2]
+                if v and isinstance(x, (int, float)):
+                    out.append([anno, TRIMESTRI[testo(r[1])], sezione, v, x])
             continue
-        if isinstance(r[0], (int, float)):
-            anno = int(r[0])
-        dati.append([anno, TRIMESTRI[testo(r[1])], sezione] + [r[c] if c < len(r) else None for c in range(2, ncol)])
-    tieni = [j for j, v in enumerate(voci) if v and any(isinstance(d[j + 3], (int, float)) for d in dati)]
-    return titolo, unita, [voci[j] for j in tieni], [[d[0], d[1], d[2]] + [d[j + 3] for j in tieni] for d in dati]
+        t0 = testo(r[0])
+        if t0.startswith("(") or t0.lower() == "anno":
+            continue
+        if any(testo(x) for x in r[2:]):
+            hdr.append(r)
+    return titolo, unita, out
 
 
 def main() -> int:
@@ -108,18 +121,19 @@ def main() -> int:
     for ws in wb.worksheets:
         if not ws.title.lower().startswith("tav"):
             continue
-        titolo, unita, voci, dati = leggi_tavola(ws)
+        titolo, unita, righe = leggi_tavola(ws)
+        voci = list(dict.fromkeys((r[2], r[3]) for r in righe))
+        tab = {}
+        for anno, trim, sez, voce, val in righe:
+            tab.setdefault((anno, trim), {})[(sez, voce)] = val
+            lungo.append([ws.title, titolo, unita, sez, anno, trim, f"{anno}-T{trim}", voce, val])
         with (DATI / "tavole" / f"{ws.title}.csv").open("w", encoding="utf-8", newline="") as f:
             w = csv.writer(f)
-            w.writerow(["anno", "trimestre", "periodo", "sezione"] + voci)
-            for d in dati:
-                w.writerow([d[0], d[1], f"{d[0]}-T{d[1]}", d[2]] + ["" if v is None else v for v in d[3:]])
-        for d in dati:
-            for v, x in zip(voci, d[3:]):
-                if isinstance(x, (int, float)):
-                    lungo.append([ws.title, titolo, unita, d[2], d[0], d[1], f"{d[0]}-T{d[1]}", v, x])
-        sezioni = sorted({d[2] for d in dati})
-        print(f"{ws.title}: {titolo} | {len(voci)} voci, {len(dati)} righe, sezioni {sezioni}")
+            w.writerow(["anno", "trimestre", "periodo"] + [f"{sz} | {v}" if sz else v for sz, v in voci])
+            for (anno, trim), val in sorted(tab.items()):
+                w.writerow([anno, trim, f"{anno}-T{trim}"] + [val.get(k, "") for k in voci])
+        sezioni = list(dict.fromkeys(r[2] for r in righe))
+        print(f"{ws.title}: {titolo} | {len(voci)} colonne, {len(tab)} trimestri, sezioni {sezioni}")
     with (DATI / "serie_storiche.csv").open("w", encoding="utf-8", newline="") as f:
         w = csv.writer(f)
         w.writerow(["tavola", "titolo", "unita", "sezione", "anno", "trimestre", "periodo", "voce", "valore"])

@@ -74,19 +74,20 @@ def leggi_tavola(ws) -> tuple[str, str, list[str], list[list]]:
         sotto = [re.sub(r"\s*\(\d+\)", "", testo(r[c])) for r in intest[1:] if c < len(r) and testo(r[c]) not in unita_ok]
         parti = [gruppo] + [x for x in sotto if x and x != gruppo]
         voci.append(" - ".join(x for x in parti if x))
-    dati, anno = [], None
+    # alcune tavole hanno più riquadri uno sotto l'altro (es. per area): la riga di testo che li
+    # precede diventa la "sezione" delle righe che seguono
+    dati, anno, sezione = [], None, ""
     for r in righe[i_anno + 1:]:
         if len(r) < 2 or testo(r[1]) not in TRIMESTRI:
-            if testo(r[0]) and not testo(r[1]):
-                continue
-            if all(testo(x) == "" for x in r[:3]):
-                continue
+            t0 = testo(r[0]) if r else ""
+            if t0 and not t0.startswith("(") and t0.lower() != "anno" and not isinstance(r[0], (int, float)):
+                sezione = re.sub(r"\s*\(\d+\)", "", t0)
             continue
         if isinstance(r[0], (int, float)):
             anno = int(r[0])
-        dati.append([anno, TRIMESTRI[testo(r[1])]] + [r[c] if c < len(r) else None for c in range(2, ncol)])
-    tieni = [j for j, v in enumerate(voci) if v and any(isinstance(d[j + 2], (int, float)) for d in dati)]
-    return titolo, unita, [voci[j] for j in tieni], [[d[0], d[1]] + [d[j + 2] for j in tieni] for d in dati]
+        dati.append([anno, TRIMESTRI[testo(r[1])], sezione] + [r[c] if c < len(r) else None for c in range(2, ncol)])
+    tieni = [j for j, v in enumerate(voci) if v and any(isinstance(d[j + 3], (int, float)) for d in dati)]
+    return titolo, unita, [voci[j] for j in tieni], [[d[0], d[1], d[2]] + [d[j + 3] for j in tieni] for d in dati]
 
 
 def main() -> int:
@@ -110,17 +111,18 @@ def main() -> int:
         titolo, unita, voci, dati = leggi_tavola(ws)
         with (DATI / "tavole" / f"{ws.title}.csv").open("w", encoding="utf-8", newline="") as f:
             w = csv.writer(f)
-            w.writerow(["anno", "trimestre", "periodo"] + voci)
+            w.writerow(["anno", "trimestre", "periodo", "sezione"] + voci)
             for d in dati:
-                w.writerow([d[0], d[1], f"{d[0]}-T{d[1]}"] + ["" if v is None else v for v in d[2:]])
+                w.writerow([d[0], d[1], f"{d[0]}-T{d[1]}", d[2]] + ["" if v is None else v for v in d[3:]])
         for d in dati:
-            for v, x in zip(voci, d[2:]):
+            for v, x in zip(voci, d[3:]):
                 if isinstance(x, (int, float)):
-                    lungo.append([ws.title, titolo, unita, d[0], d[1], f"{d[0]}-T{d[1]}", v, x])
-        print(f"{ws.title}: {titolo} | {len(voci)} voci, {len(dati)} trimestri ({dati[0][0]}-T{dati[0][1]} .. {dati[-1][0]}-T{dati[-1][1]})")
+                    lungo.append([ws.title, titolo, unita, d[2], d[0], d[1], f"{d[0]}-T{d[1]}", v, x])
+        sezioni = sorted({d[2] for d in dati})
+        print(f"{ws.title}: {titolo} | {len(voci)} voci, {len(dati)} righe, sezioni {sezioni}")
     with (DATI / "serie_storiche.csv").open("w", encoding="utf-8", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["tavola", "titolo", "unita", "anno", "trimestre", "periodo", "voce", "valore"])
+        w.writerow(["tavola", "titolo", "unita", "sezione", "anno", "trimestre", "periodo", "voce", "valore"])
         w.writerows(lungo)
     if dettaglio:
         (DATI / "ultimo_trimestre.xlsx").write_bytes(z.read(dettaglio))

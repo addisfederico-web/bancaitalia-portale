@@ -1,4 +1,4 @@
-# bancaitalia-portale-immobiliare
+# bancaitalia-portale
 
 Serie storiche trimestrali del **Sondaggio congiunturale sul mercato delle abitazioni in Italia**, condotto da Banca d'Italia, Tecnoborsa e Agenzia delle Entrate (OMI) presso le agenzie immobiliari. Dal 2012.
 
